@@ -31,11 +31,17 @@ export default function ReportDetail() {
     });
 
     const report = reportData?.data?.report;
+    const reportOwnerId = report?.user?._id || report?.user || null;
+    const reporterName = report?.user?.name || 'Anonymous user';
 
     useEffect(() => {
         if (report) {
-            setUpvotes(Array.isArray(report.upvotes) ? report.upvotes.length : 0);
-            setIsUpvoted(Array.isArray(report.upvotes) && user ? report.upvotes.includes(user._id) : false);
+            setUpvotes(typeof report.upvotes === 'number' ? report.upvotes : 0);
+            setIsUpvoted(
+                Array.isArray(report.upvotedBy) && user
+                    ? report.upvotedBy.some((upvotedUserId) => upvotedUserId?.toString() === user._id)
+                    : false
+            );
         }
     }, [report, user]);
 
@@ -109,7 +115,7 @@ export default function ReportDetail() {
                                 {getStatusIcon(report.status)}
                                 {report.status.replace('_', ' ').toUpperCase()}
                             </span>
-                            {user && user._id === report.user._id && (
+                            {user && reportOwnerId === user._id && (
                                 <button
                                     onClick={async () => {
                                         if (confirm('Are you sure you want to delete this report?')) {
@@ -145,6 +151,10 @@ export default function ReportDetail() {
                                     <p className="text-sm font-medium text-gray-500">Reported On</p>
                                     <p className="text-gray-900">{new Date(report.createdAt).toLocaleDateString('en-IN')}</p>
                                 </div>
+                            </div>
+                            <div>
+                                <p className="text-sm font-medium text-gray-500">Reported By</p>
+                                <p className="text-gray-900">{reporterName}</p>
                             </div>
                             <div>
                                 <p className="text-sm font-medium text-gray-500">Category</p>

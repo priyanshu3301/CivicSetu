@@ -2,6 +2,8 @@ import Report from '../models/Report.js';
 import { uploadReportMedia, deleteMultipleMedia } from '../utils/mediaService.js';
 import { validateNearbyQuery } from '../utils/reportValidation.js';
 
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * @desc    Create new report with media uploads
  * @route   POST /api/reports/create
@@ -112,6 +114,7 @@ export const getMyReports = async (req, res) => {
       .skip(skip)
       .limit(parseInt(limit))
       .select('-history') // Exclude history for list view
+      .populate('user', 'name')
       .lean();
 
     // Get total count
@@ -140,6 +143,60 @@ export const getMyReports = async (req, res) => {
 };
 
 /**
+ * @desc    Get all user reports
+ * @route   GET /api/reports/all-reports
+ * @access  Private
+ */
+export const getAllReports = async (req, res) => {
+  try {
+    const { page = 1, limit = 20, status, category, sortBy = 'createdAt', order = 'desc' } = req.query;
+
+    const query = {};
+
+    if (status) {
+      query.status = status;
+    }
+
+    if (category) {
+      query.category = category;
+    }
+
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const sortOrder = order === 'asc' ? 1 : -1;
+
+    const reports = await Report.find(query)
+      .sort({ [sortBy]: sortOrder })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .select('-history')
+      .populate('user', 'name')
+      .lean();
+
+    const total = await Report.countDocuments(query);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        reports,
+        pagination: {
+          page: parseInt(page),
+          limit: parseInt(limit),
+          total,
+          pages: Math.ceil(total / parseInt(limit)),
+        },
+      },
+    });
+  } catch (error) {
+    console.error('Get all reports error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while fetching all reports',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined,
+    });
+  }
+};
+
+/**
  * @desc    Get specific report by ID
  * @route   GET /api/reports/:reportId
  * @access  Private
@@ -149,7 +206,7 @@ export const getReportById = async (req, res) => {
     const { reportId } = req.params;
 
     const report = await Report.findById(reportId)
-      .populate('user', 'name email')
+      .populate('user', 'name')
       .populate('history.updatedBy', 'name email role');
 
     if (!report) {
@@ -194,7 +251,7 @@ export const getNearbyReports = async (req, res) => {
     }
 
     const { lat, lng, radius, limit } = validation.data;
-    const { status, category } = req.query;
+    const { status, category, city } = req.query;
 
     // Build query
     const query = {
@@ -218,10 +275,17 @@ export const getNearbyReports = async (req, res) => {
       query.category = category;
     }
 
+    if (city && city.trim()) {
+      query['location.name'] = {
+        $regex: escapeRegex(city.trim()),
+        $options: 'i',
+      };
+    }
+
     // Execute geospatial query
     const reports = await Report.find(query)
       .limit(limit)
-      .select('title category severity status location upvotes createdAt user')
+      .select('title description category severity status location upvotes upvotedBy createdAt user media')
       .populate('user', 'name')
       .lean();
 
@@ -355,7 +419,7 @@ export const deleteReport = async (req, res) => {
     }
 
     // Check if user is owner or admin
-    if (report.user.toString() !== userId.toString() && req.user.role !== 'admin') {
+    if ((!report.user || report.user.toString() !== userId.toString()) && req.user.role !== 'admin') {
       return res.status(403).json({
         success: false,
         message: 'Not authorized to delete this report',

@@ -4,10 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import reportService from '../../services/reportService';
 import ReportCard from '../../components/ReportCard';
 import dynamic from 'next/dynamic';
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Loader2, List, Map as MapIcon } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 const ReportMap = dynamic(() => import('../../components/ReportMap'), {
     ssr: false,
@@ -15,51 +15,143 @@ const ReportMap = dynamic(() => import('../../components/ReportMap'), {
 });
 
 export default function ReportsPage() {
-    const [viewMode, setViewMode] = useState('list'); // 'list' or 'map'
-    const [filter, setFilter] = useState('my'); // 'my' or 'nearby'
+    const searchParams = useSearchParams();
+    const initialFilter = searchParams.get('filter');
+    const initialView = searchParams.get('view');
+    const sameCityOnly = searchParams.get('sameCity') === 'true';
+    const [viewMode, setViewMode] = useState(initialView === 'map' ? 'map' : 'list');
+    const [filter, setFilter] = useState(['all', 'my', 'nearby'].includes(initialFilter) ? initialFilter : 'all');
     const { user, loading: authLoading } = useAuth();
     const router = useRouter();
     const [location, setLocation] = useState(null);
     const [locationError, setLocationError] = useState(null);
+    const [detectedCity, setDetectedCity] = useState('');
+    const [isResolvingCity, setIsResolvingCity] = useState(false);
+
+    const resolveCityFromCoordinates = useCallback(async (lat, lng) => {
+        const response = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`
+        );
+
+        if (!response.ok) {
+            throw new Error('Reverse geocoding failed');
+        }
+
+        const data = await response.json();
+        const address = data.address || {};
+
+        return (
+            address.city ||
+            address.town ||
+            address.municipality ||
+            address.village ||
+            address.county ||
+            ''
+        );
+    }, []);
+
+    const loadNearbyLocation = useCallback(() => {
+        if (!navigator.geolocation) {
+            setLocationError('Geolocation is not supported by your browser');
+            return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+            async (position) => {
+                const nextLocation = {
+                    lat: position.coords.latitude,
+                    lng: position.coords.longitude
+                };
+
+                setLocation(nextLocation);
+                setLocationError(null);
+
+                if (!sameCityOnly) {
+                    setDetectedCity('');
+                    setIsResolvingCity(false);
+                    return;
+                }
+
+                setIsResolvingCity(true);
+
+                try {
+                    const city = await resolveCityFromCoordinates(nextLocation.lat, nextLocation.lng);
+
+                    if (!city) {
+                        setLocationError('Unable to determine your city for same-city map results');
+                        setDetectedCity('');
+                        return;
+                    }
+
+                    setDetectedCity(city);
+                    setLocationError(null);
+                } catch (error) {
+                    console.error('City lookup error:', error);
+                    setDetectedCity('');
+                    setLocationError('Unable to determine your city for same-city map results');
+                } finally {
+                    setIsResolvingCity(false);
+                }
+            },
+            (error) => {
+                setLocationError('Unable to retrieve your location');
+                console.error('Geolocation error:', error);
+            }
+        );
+    }, [resolveCityFromCoordinates, sameCityOnly]);
 
     useEffect(() => {
         if (filter === 'nearby' && !location) {
-            if (!navigator.geolocation) {
-                setLocationError('Geolocation is not supported by your browser');
-                return;
-            }
-            navigator.geolocation.getCurrentPosition(
-                (position) => {
-                    setLocation({
-                        lat: position.coords.latitude,
-                        lng: position.coords.longitude
-                    });
-                    setLocationError(null);
-                },
-                (error) => {
-                    setLocationError('Unable to retrieve your location');
-                    console.error('Geolocation error:', error);
-                }
-            );
+            loadNearbyLocation();
         }
-    }, [filter, location]);
+    }, [filter, location, loadNearbyLocation]);
+
+    const handleFilterChange = (nextFilter) => {
+        setFilter(nextFilter);
+
+        if (nextFilter !== 'nearby') {
+            setLocationError(null);
+            return;
+        }
+
+        if (location && (!sameCityOnly || detectedCity)) {
+            setLocationError(null);
+            return;
+        }
+
+        loadNearbyLocation();
+    };
 
     const { data: reportsData, isLoading, error } = useQuery({
-        queryKey: ['reports', filter, location],
+        queryKey: ['reports', filter, location, detectedCity, sameCityOnly],
         queryFn: async () => {
-            if (filter === 'my') {
+            if (filter === 'all') {
+                return await reportService.getAllReports();
+            } else if (filter === 'my') {
                 return await reportService.getMyReports();
             } else if (filter === 'nearby' && location) {
-                return await reportService.getNearbyReports({
+                const params = {
                     lat: location.lat,
                     lng: location.lng,
                     radius: 5000 // 5km radius
-                });
+                };
+
+                if (sameCityOnly && detectedCity) {
+                    params.city = detectedCity;
+                }
+
+                return await reportService.getNearbyReports(params);
             }
             return { data: { reports: [] } };
         },
-        enabled: !!user && (filter === 'my' || (filter === 'nearby' && !!location)),
+        enabled: !!user && (
+            filter === 'all' ||
+            filter === 'my' ||
+            (filter === 'nearby' && !!location && (!sameCityOnly || !!detectedCity) && !isResolvingCity)
+        ),
     });
+
+    const isPreparingNearbyResults = filter === 'nearby' && !!location && sameCityOnly && isResolvingCity;
 
     if (authLoading) return <div className="flex justify-center mt-20"><Loader2 className="animate-spin h-10 w-10 text-blue-600" /></div>;
 
@@ -83,20 +175,26 @@ export default function ReportsPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
             <div className="flex flex-col md:flex-row justify-between items-center mb-6 space-y-4 md:space-y-0">
                 <h1 className="text-3xl font-bold text-gray-900">
-                    {filter === 'my' ? 'My Reports' : 'Nearby Reports'}
+                    {filter === 'all' ? 'All Reports' : filter === 'my' ? 'My Reports' : 'Nearby Reports'}
                 </h1>
 
                 <div className="flex items-center space-x-4">
                     {/* Filter Toggle */}
                     <div className="bg-gray-100 p-1 rounded-lg flex">
                         <button
-                            onClick={() => setFilter('my')}
+                            onClick={() => handleFilterChange('all')}
+                            className={`px-4 py-2 rounded-md text-sm font-medium transition ${filter === 'all' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-600 hover:text-gray-900'}`}
+                        >
+                            All Reports
+                        </button>
+                        <button
+                            onClick={() => handleFilterChange('my')}
                             className={`px-4 py-2 rounded-md text-sm font-medium transition ${filter === 'my' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-600 hover:text-gray-900'}`}
                         >
                             My Reports
                         </button>
                         <button
-                            onClick={() => setFilter('nearby')}
+                            onClick={() => handleFilterChange('nearby')}
                             className={`px-4 py-2 rounded-md text-sm font-medium transition ${filter === 'nearby' ? 'bg-white shadow-sm text-blue-600' : 'text-gray-600 hover:text-gray-900'}`}
                         >
                             Nearby
@@ -127,7 +225,13 @@ export default function ReportsPage() {
                 </div>
             )}
 
-            {isLoading ? (
+            {filter === 'nearby' && sameCityOnly && detectedCity && (
+                <div className="bg-blue-50 text-blue-700 p-4 rounded-md mb-6">
+                    Showing nearby reports from {detectedCity}.
+                </div>
+            )}
+
+            {isLoading || isPreparingNearbyResults ? (
                 <div className="flex justify-center mt-20"><Loader2 className="animate-spin h-10 w-10 text-blue-600" /></div>
             ) : error ? (
                 <div className="text-center mt-20 text-red-600">Failed to load reports</div>

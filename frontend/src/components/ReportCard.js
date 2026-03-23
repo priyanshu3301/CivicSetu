@@ -1,14 +1,27 @@
 import { MapPin, Clock, ThumbsUp } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import reportService from '../services/reportService';
 import { useAuth } from '../context/AuthContext';
 
 export default function ReportCard({ report }) {
     const { user } = useAuth();
-    const [upvotes, setUpvotes] = useState(Array.isArray(report.upvotes) ? report.upvotes.length : 0);
-    const [isUpvoted, setIsUpvoted] = useState(Array.isArray(report.upvotes) && user ? report.upvotes.includes(user._id) : false);
+    const reportOwnerId = report.user?._id || report.user || null;
+    const reporterName = report.user?.name || 'Anonymous user';
+    const [upvotes, setUpvotes] = useState(typeof report.upvotes === 'number' ? report.upvotes : 0);
+    const [isUpvoted, setIsUpvoted] = useState(
+        Array.isArray(report.upvotedBy) && user ? report.upvotedBy.includes(user._id) : false
+    );
     const [loading, setLoading] = useState(false);
+
+    useEffect(() => {
+        setUpvotes(typeof report.upvotes === 'number' ? report.upvotes : 0);
+        setIsUpvoted(
+            Array.isArray(report.upvotedBy) && user
+                ? report.upvotedBy.some((id) => id?.toString() === user._id)
+                : false
+        );
+    }, [report.upvotes, report.upvotedBy, user]);
 
     const handleUpvote = async (e) => {
         e.preventDefault();
@@ -66,6 +79,10 @@ export default function ReportCard({ report }) {
                     <span className="truncate">{report.location.name}</span>
                 </div>
 
+                <p className="text-xs text-gray-500 mb-2">
+                    Reported by {reporterName}
+                </p>
+
                 <p className="text-gray-600 text-xs line-clamp-2 mb-3 flex-1">
                     {report.description}
                 </p>
@@ -85,7 +102,7 @@ export default function ReportCard({ report }) {
                         </span>
                     </div>
                     <div className="flex items-center space-x-3">
-                        {user && user._id === report.user._id && (
+                        {user && reportOwnerId === user._id && (
                             <button
                                 onClick={async (e) => {
                                     e.preventDefault();

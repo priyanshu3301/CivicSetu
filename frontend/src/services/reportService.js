@@ -15,6 +15,11 @@ const reportService = {
         return response.data;
     },
 
+    getAllReports: async (params) => {
+        const response = await api.get('/reports/all-reports', { params });
+        return response.data;
+    },
+
     getReportById: async (id) => {
         const response = await api.get(`/reports/${id}`);
         return response.data;
