@@ -13,6 +13,15 @@ const CATEGORY_ENUM = [
 ];
 const MEDIA_TYPE_ENUM = ['image', 'video', 'audio'];
 const SEVERITY_ENUM = ['low', 'medium', 'high', 'critical'];
+const PRIORITY_ENUM = ['low', 'medium', 'high', 'critical'];
+const DEPARTMENT_ENUM = [
+  'sanitation_department',
+  'public_works_department',
+  'transportation_department',
+  'parks_recreation_department',
+  'water_sewer_department',
+  'general_grievance_cell',
+];
 
 // Add this before reportSchema
 const mediaSchema = new mongoose.Schema({
@@ -98,6 +107,61 @@ const reportSchema = new mongoose.Schema(
       enum: SEVERITY_ENUM,
       required: [true, 'Severity is required'],
     },
+    priorityScore: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
+    priorityLevel: {
+      type: String,
+      enum: PRIORITY_ENUM,
+      default: 'low',
+    },
+    priorityFactors: {
+      severityBase: { type: Number, default: 0 },
+      urgency: { type: Number, default: 0 },
+      slaRisk: { type: Number, default: 0 },
+      volume: { type: Number, default: 0 },
+      lastCalculatedAt: { type: Date, default: null },
+    },
+    firstAcknowledgedAt: {
+      type: Date,
+      default: null,
+    },
+    resolvedAt: {
+      type: Date,
+      default: null,
+    },
+    department: {
+      type: String,
+      enum: DEPARTMENT_ENUM,
+      default: 'general_grievance_cell',
+    },
+    routingReason: {
+      type: String,
+      trim: true,
+      maxlength: [500, 'Routing reason cannot exceed 500 characters'],
+      default: 'Assigned by default routing policy',
+    },
+    routingMetadata: {
+      categoryMatchScore: { type: Number, default: 0 },
+      locationMatchScore: { type: Number, default: 0 },
+      urgencyMatchScore: { type: Number, default: 0 },
+      autoRouted: { type: Boolean, default: true },
+      routedAt: { type: Date, default: Date.now },
+    },
+    assignedTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    assignmentNotes: {
+      type: String,
+      trim: true,
+      maxlength: [500, 'Assignment notes cannot exceed 500 characters'],
+      default: '',
+    },
 
     // --- History ---
     history: [
@@ -160,6 +224,9 @@ const reportSchema = new mongoose.Schema(
 // --- Indexes for performance ---
 reportSchema.index({ status: 1, category: 1 });
 reportSchema.index({ severity: -1, createdAt: -1 });
+reportSchema.index({ priorityScore: -1, createdAt: -1 });
+reportSchema.index({ department: 1, status: 1, createdAt: -1 });
+reportSchema.index({ assignedTo: 1, status: 1, createdAt: -1 });
 reportSchema.index({ location: '2dsphere' });
 
 // --- Virtuals ---

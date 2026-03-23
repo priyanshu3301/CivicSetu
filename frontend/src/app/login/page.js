@@ -57,6 +57,11 @@ export default function Login() {
                                 {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                             </button>
                     </div>
+                    <div className="text-right mt-2">
+                        <Link href="/forgot-password" className="text-sm text-blue-600 hover:text-blue-700">
+                            Forgot password?
+                        </Link>
+                    </div>
                 </div>
                 <button
                     type="submit"

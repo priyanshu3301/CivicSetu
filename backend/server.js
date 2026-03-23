@@ -6,6 +6,7 @@ import connectDB from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import realtimeRoutes from './routes/realtimeRoutes.js';
 import { generalLimiter } from './middleware/rateLimiter.js';
 import { testCloudinaryConnection } from './config/cloudinary.js';
 
@@ -126,6 +127,7 @@ app.get('/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/events', realtimeRoutes);
 
 // --- 404 Handler ---
 app.use((req, res) => {

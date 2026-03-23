@@ -51,6 +51,13 @@ export default function ReportCard({ report }) {
         rejected: 'bg-red-50 text-red-600',
     };
 
+    const priorityColors = {
+        low: 'bg-slate-100 text-slate-700',
+        medium: 'bg-blue-100 text-blue-700',
+        high: 'bg-amber-100 text-amber-700',
+        critical: 'bg-rose-100 text-rose-700',
+    };
+
     return (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition flex flex-col h-full">
             {report.media && report.media.length > 0 && report.media[0].type === 'image' ? (
@@ -66,16 +73,23 @@ export default function ReportCard({ report }) {
                     <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full ${statusColors[report.status] || 'bg-gray-100'}`}>
                         {report.status.replace('_', ' ').toUpperCase()}
                     </span>
-                    <span className="text-xs text-gray-500 flex items-center">
-                        <Clock size={12} className="mr-1" />
-                        {new Date(report.createdAt).toLocaleDateString('en-IN')}
-                    </span>
+                    <div className="flex items-center gap-2">
+                        {report.priorityLevel && (
+                            <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full ${priorityColors[report.priorityLevel] || 'bg-gray-100 text-gray-700'}`}>
+                                PRIORITY {String(report.priorityLevel).toUpperCase()}
+                            </span>
+                        )}
+                        <span className="text-xs text-gray-500 flex items-center">
+                            <Clock size={12} className="mr-1" />
+                            {new Date(report.createdAt).toLocaleDateString('en-IN')}
+                        </span>
+                    </div>
                 </div>
 
                 <h3 className="text-base font-bold text-gray-900 mb-1 truncate">{report.title}</h3>
 
                 <div className="flex items-center text-gray-600 text-xs mb-2">
-                    <MapPin size={12} className="mr-1 flex-shrink-0" />
+                    <MapPin size={12} className="mr-1 shrink-0" />
                     <span className="truncate">{report.location.name}</span>
                 </div>
 

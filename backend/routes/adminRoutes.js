@@ -10,6 +10,7 @@ import {
   getDashboardStats,
   getReportDetails,
   getUserDetails,
+  overrideReportRouting,
 } from '../controllers/adminController.js';
 import { protect, restrictTo } from '../middleware/auth.js';
 import {
@@ -17,6 +18,7 @@ import {
   validateRejectReport,
   validateUpdateUserStatus,
   validateUpdateUserRole,
+  validateRoutingOverride,
 } from '../middleware/adminValidation.js';
 
 const router = express.Router();
@@ -66,6 +68,14 @@ router.patch('/reports/:reportId/status', validateUpdateStatus, updateReportStat
  * @body    { reason: 'This report does not meet our guidelines' }
  */
 router.patch('/reports/:reportId/reject', validateRejectReport, rejectReport);
+
+/**
+ * @route   PATCH /api/admin/reports/:reportId/routing
+ * @desc    Manually override report routing (department + assignee)
+ * @access  Private/Admin
+ * @body    { department: 'public_works_department', assignedTo: '<userId>|null', routingReason: 'Manual correction', assignmentNotes: 'Escalated to field team' }
+ */
+router.patch('/reports/:reportId/routing', validateRoutingOverride, overrideReportRouting);
 
 // ==================== USER MANAGEMENT ====================
 

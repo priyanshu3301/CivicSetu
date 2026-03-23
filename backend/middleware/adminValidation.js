@@ -148,3 +148,58 @@ export const sanitizeAdminInput = (req, res, next) => {
   }
   next();
 };
+
+/**
+ * Validate manual routing override request
+ */
+export const validateRoutingOverride = (req, res, next) => {
+  const { department, assignedTo, routingReason, assignmentNotes } = req.body;
+  const errors = [];
+
+  const validDepartments = [
+    'sanitation_department',
+    'public_works_department',
+    'transportation_department',
+    'parks_recreation_department',
+    'water_sewer_department',
+    'general_grievance_cell',
+  ];
+
+  if (!department) {
+    errors.push('Department is required');
+  } else if (!validDepartments.includes(department)) {
+    errors.push(`Department must be one of: ${validDepartments.join(', ')}`);
+  }
+
+  if (assignedTo !== undefined && assignedTo !== null) {
+    if (typeof assignedTo !== 'string' || assignedTo.trim().length === 0) {
+      errors.push('assignedTo must be a valid user id string or null');
+    }
+  }
+
+  if (routingReason !== undefined) {
+    if (typeof routingReason !== 'string') {
+      errors.push('routingReason must be a string');
+    } else if (routingReason.trim().length > 500) {
+      errors.push('routingReason cannot exceed 500 characters');
+    }
+  }
+
+  if (assignmentNotes !== undefined) {
+    if (typeof assignmentNotes !== 'string') {
+      errors.push('assignmentNotes must be a string');
+    } else if (assignmentNotes.trim().length > 500) {
+      errors.push('assignmentNotes cannot exceed 500 characters');
+    }
+  }
+
+  if (errors.length > 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Validation failed',
+      errors,
+    });
+  }
+
+  next();
+};

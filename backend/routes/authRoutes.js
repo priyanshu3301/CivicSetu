@@ -7,6 +7,8 @@ import {
   getMe,
   logout,
   VerifyOTPByURL,
+  forgotPassword,
+  resetPassword,
 } from '../controllers/authController.js';
 import {
   validateRegister,
@@ -14,6 +16,8 @@ import {
   validateOTP,
   validateEmail,
   sanitizeInput,
+  validateForgotPassword,
+  validateResetPassword,
 } from '../middleware/validation.js';
 import {
   authLimiter,
@@ -99,5 +103,29 @@ router.get('/me', protect, getMe);
  * @access  Private
  */
 router.get('/logout', logout);
+
+/**
+ * @route   POST /api/auth/forgot-password
+ * @desc    Send password reset OTP to email
+ * @access  Public
+ */
+router.post('/forgot-password',
+  sanitizeInput,
+  validateForgotPassword,
+  authLimiter,
+  forgotPassword
+);
+
+/**
+ * @route   POST /api/auth/reset-password
+ * @desc    Reset password with OTP verification
+ * @access  Public
+ */
+router.post('/reset-password',
+  sanitizeInput,
+  validateResetPassword,
+  otpVerificationLimiter,
+  resetPassword
+);
 
 export default router;

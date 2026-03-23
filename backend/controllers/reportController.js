@@ -1,6 +1,10 @@
 import Report from '../models/Report.js';
 import { uploadReportMedia, deleteMultipleMedia } from '../utils/mediaService.js';
 import { validateNearbyQuery } from '../utils/reportValidation.js';
+import { applyPriorityForReport } from '../utils/priorityEngine.js';
+import { publishRealtimeEvent } from '../utils/realtimeBus.js';
+import { sendReportConfirmationEmail } from '../utils/emailService.js';
+import { resolveDepartmentRouting } from '../utils/routingService.js';
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -45,8 +49,21 @@ export const createReport = async (req, res) => {
       thumbnail: media.thumbnail,
     }));
 
+    // Auto-route report to a department using category + location + severity
+    const routing = resolveDepartmentRouting(report);
+    report.department = routing.department;
+    report.routingReason = routing.routingReason;
+    report.routingMetadata = routing.routingMetadata;
+
     // Set updating user for history tracking
     report.setUpdatingUser(userId);
+
+    // Calculate initial priority based on severity + urgency + volume + SLA risk
+    try {
+      await applyPriorityForReport(report);
+    } catch (priorityError) {
+      console.error('Priority update skipped during create flow:', priorityError.message);
+    }
 
     // Save report
     await report.save();
@@ -68,11 +85,34 @@ export const createReport = async (req, res) => {
           location: report.location,
           media: report.media,
           upvotes: report.upvotes,
+          priorityScore: report.priorityScore,
+          priorityLevel: report.priorityLevel,
+          department: report.department,
+          routingReason: report.routingReason,
+          assignedTo: report.assignedTo,
           user: report.user,
           createdAt: report.createdAt,
         },
       },
     });
+
+    publishRealtimeEvent('report:created', {
+      reportId: report._id,
+      title: report.title,
+      status: report.status,
+      category: report.category,
+      severity: report.severity,
+      priorityScore: report.priorityScore,
+      priorityLevel: report.priorityLevel,
+      department: report.department,
+      assignedTo: report.assignedTo,
+      userId: report.user?._id || null,
+    });
+
+    if (report.user?.email) {
+      sendReportConfirmationEmail(report.user.email, report.user.name, report)
+        .catch((err) => console.error('Failed to send report confirmation email:', err));
+    }
   } catch (error) {
     console.error('Create report error:', error);
     res.status(500).json({
@@ -285,7 +325,7 @@ export const getNearbyReports = async (req, res) => {
     // Execute geospatial query
     const reports = await Report.find(query)
       .limit(limit)
-      .select('title description category severity status location upvotes upvotedBy createdAt user media')
+      .select('title description category severity priorityScore priorityLevel status location upvotes upvotedBy createdAt user media')
       .populate('user', 'name')
       .lean();
 
@@ -375,6 +415,12 @@ export const upvoteReport = async (req, res) => {
       });
     }
 
+    try {
+      await applyPriorityForReport(report);
+    } catch (priorityError) {
+      console.error('Priority update skipped during upvote flow:', priorityError.message);
+    }
+
     // Save without triggering setUpdatingUser
     await report.save();
 
@@ -385,9 +431,19 @@ export const upvoteReport = async (req, res) => {
         reportId: report._id,
         upvotes: report.upvotes,
         severity: report.severity,
+        priorityScore: report.priorityScore,
+        priorityLevel: report.priorityLevel,
         hasUpvoted: !hasUpvoted,
         severityUpgraded: newSeverity !== originalSeverity,
       },
+    });
+
+    publishRealtimeEvent('report:upvoted', {
+      reportId: report._id,
+      upvotes: report.upvotes,
+      severity: report.severity,
+      priorityScore: report.priorityScore,
+      priorityLevel: report.priorityLevel,
     });
   } catch (error) {
     console.error('Upvote report error:', error);
@@ -437,6 +493,11 @@ export const deleteReport = async (req, res) => {
       success: true,
       message: 'Report deleted successfully',
       data: { reportId },
+    });
+
+    publishRealtimeEvent('report:deleted', {
+      reportId,
+      userId: userId.toString(),
     });
   } catch (error) {
     console.error('Delete report error:', error);
