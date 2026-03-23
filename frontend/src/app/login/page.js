@@ -3,10 +3,14 @@
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import Link from 'next/link';
+import { Eye } from 'lucide-react';
+import { EyeOff } from 'lucide-react';
+import { EyeIcon } from 'lucide-react';
 
 export default function Login() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
     const { login } = useAuth();
     const [error, setError] = useState('');
 
@@ -37,13 +41,27 @@ export default function Login() {
                 </div>
                 <div>
                     <label className="block text-sm font-medium text-gray-700">Password</label>
-                    <input
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 text-gray-900"
-                        required
-                    />
+                    <div className="relative">
+                        <input
+                            type={showPassword ? 'text' : 'password'}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2 text-gray-900 pr-10"
+                            required
+                        /> 
+                        <button
+                                type="button"
+                                onClick={() => setShowPassword(!showPassword)}
+                                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 mt-1"
+                            >
+                                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                            </button>
+                    </div>
+                    <div className="text-right mt-2">
+                        <Link href="/forgot-password" className="text-sm text-blue-600 hover:text-blue-700">
+                            Forgot password?
+                        </Link>
+                    </div>
                 </div>
                 <button
                     type="submit"

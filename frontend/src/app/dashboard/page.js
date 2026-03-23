@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import Link from 'next/link';
-import { PlusCircle, List, Map as MapIcon, User } from 'lucide-react';
+import { PlusCircle, List, Map as MapIcon } from 'lucide-react';
 
 export default function Dashboard() {
     const { user, loading } = useAuth();
@@ -46,15 +46,15 @@ export default function Dashboard() {
                 </Link>
 
                 {/* My Reports Card */}
-                <Link href="/reports" className="block group">
+                <Link href="/report-status" className="block group">
                     <div className="bg-white overflow-hidden shadow rounded-lg hover:shadow-md transition-shadow duration-300 border border-gray-200">
                         <div className="p-6 flex flex-col items-center text-center">
                             <div className="p-3 bg-green-100 rounded-full text-green-600 mb-4 group-hover:bg-green-600 group-hover:text-white transition-colors">
                                 <List size={32} />
                             </div>
-                            <h3 className="text-lg font-medium text-gray-900">My Reports</h3>
+                            <h3 className="text-lg font-medium text-gray-900">Report Status</h3>
                             <p className="mt-2 text-sm text-gray-500">
-                                View the status of reports you've submitted and track their progress.
+                                Check the current status of your submitted reports and open them for full details.
                             </p>
                         </div>
                     </div>
@@ -66,7 +66,7 @@ export default function Dashboard() {
                     For now, linking to reports page map view if possible, or just reports page.
                     Actually, let's just link to reports page for now as it has map toggle.
                 */}
-                <Link href="/reports" className="block group">
+                <Link href="/reports?filter=nearby&view=map&sameCity=true" className="block group">
                     <div className="bg-white overflow-hidden shadow rounded-lg hover:shadow-md transition-shadow duration-300 border border-gray-200">
                         <div className="p-6 flex flex-col items-center text-center">
                             <div className="p-3 bg-purple-100 rounded-full text-purple-600 mb-4 group-hover:bg-purple-600 group-hover:text-white transition-colors">

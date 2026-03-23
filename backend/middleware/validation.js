@@ -182,6 +182,88 @@ export const validateRefreshToken = (req, res, next) => {
 };
 
 /**
+ * Validate forgot password request
+ */
+export const validateForgotPassword = (req, res, next) => {
+  const { email } = req.body;
+  const errors = [];
+
+  if (!email || typeof email !== 'string') {
+    errors.push('Email is required');
+  } else {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      errors.push('Please provide a valid email address');
+    }
+  }
+
+  if (errors.length > 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Validation failed',
+      errors,
+    });
+  }
+
+  next();
+};
+
+/**
+ * Validate reset password with OTP
+ */
+export const validateResetPassword = (req, res, next) => {
+  const { email, otp, newPassword } = req.body;
+  const errors = [];
+
+  // Email validation
+  if (!email || typeof email !== 'string') {
+    errors.push('Email is required');
+  } else {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      errors.push('Please provide a valid email address');
+    }
+  }
+
+  // OTP validation
+  if (!otp || typeof otp !== 'string') {
+    errors.push('OTP is required');
+  } else {
+    if (!/^\d{6}$/.test(otp)) {
+      errors.push('OTP must be a 6-digit number');
+    }
+  }
+
+  // New password validation
+  if (!newPassword || typeof newPassword !== 'string') {
+    errors.push('New password is required');
+  } else {
+    if (newPassword.length < 8) {
+      errors.push('Password must be at least 8 characters');
+    }
+    if (newPassword.length > 128) {
+      errors.push('Password cannot exceed 128 characters');
+    }
+    if (!/\d/.test(newPassword)) {
+      errors.push('Password must contain at least one number');
+    }
+    if (!/[a-zA-Z]/.test(newPassword)) {
+      errors.push('Password must contain at least one letter');
+    }
+  }
+
+  if (errors.length > 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Validation failed',
+      errors,
+    });
+  }
+
+  next();
+};
+
+/**
  * Sanitize input - Remove extra whitespace and potential XSS
  */
 export const sanitizeInput = (req, res, next) => {

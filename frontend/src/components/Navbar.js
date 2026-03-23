@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { useAuth } from '../context/AuthContext';
-import { Menu, X, User, LogOut } from 'lucide-react';
+import { Menu, X, LogOut } from 'lucide-react';
 import { useState } from 'react';
 
 export default function Navbar() {
     const { user, logout } = useAuth();
+
+    
     const [isOpen, setIsOpen] = useState(false);
 
     return (
@@ -27,6 +29,9 @@ export default function Navbar() {
                             <>
                                 <Link href="/dashboard" className="text-gray-700 hover:text-blue-600 px-3 py-2 rounded-md text-sm font-medium">
                                     Dashboard
+                                </Link>
+                                <Link href="/report-status" className="text-gray-700 hover:text-blue-600 px-3 py-2 rounded-md text-sm font-medium">
+                                    My Status
                                 </Link>
                                 <Link href="/submit" className="bg-blue-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-blue-700">
                                     Report Issue
@@ -81,6 +86,9 @@ export default function Navbar() {
                             <>
                                 <Link href="/dashboard" className="block px-3 py-2 rounded-md text-base font-medium text-gray-700 hover:text-gray-900 hover:bg-gray-50">
                                     Dashboard
+                                </Link>
+                                <Link href="/report-status" className="block px-3 py-2 rounded-md text-base font-medium text-gray-700 hover:text-gray-900 hover:bg-gray-50">
+                                    My Status
                                 </Link>
                                 <Link href="/submit" className="block px-3 py-2 rounded-md text-base font-medium text-blue-600 hover:text-blue-700 hover:bg-blue-50">
                                     Report Issue

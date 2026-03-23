@@ -1,5 +1,25 @@
 import Report from '../models/Report.js';
 import User from '../models/User.js';
+import { applyPriorityForReport } from '../utils/priorityEngine.js';
+import { publishRealtimeEvent } from '../utils/realtimeBus.js';
+import { sendReportStatusUpdateEmail } from '../utils/emailService.js';
+
+const notifyReportStatusUpdate = async ({ report, status, notes }) => {
+  if (!report?.user?.email) return;
+
+  if (process.env.NODE_ENV !== 'production') {
+    console.log('🔔 [DEV NOTIFICATION] Report status update');
+    console.log('   Report ID:', report._id?.toString?.() || report._id);
+    console.log('   User:', report.user.email);
+    console.log('   Status:', status);
+    if (notes) {
+      console.log('   Notes:', notes);
+    }
+    return;
+  }
+
+  await sendReportStatusUpdateEmail(report.user.email, report.user.name, report, status, notes);
+};
 
 /**
  * @desc    Get all reports with filters (Admin only)
@@ -14,6 +34,8 @@ export const getAllReports = async (req, res) => {
       status,
       category,
       severity,
+      department,
+      assignedTo,
       userId,
       sortBy = 'createdAt',
       order = 'desc',
@@ -35,6 +57,14 @@ export const getAllReports = async (req, res) => {
 
     if (severity) {
       query.severity = severity;
+    }
+
+    if (department) {
+      query.department = department;
+    }
+
+    if (assignedTo) {
+      query.assignedTo = assignedTo;
     }
 
     if (userId) {
@@ -70,6 +100,7 @@ export const getAllReports = async (req, res) => {
       .skip(skip)
       .limit(parseInt(limit))
       .populate('user', 'name email role')
+      .populate('assignedTo', 'name email role')
       .select('-history') // Exclude history for list view
       .lean();
 
@@ -175,8 +206,27 @@ export const updateReportStatus = async (req, res) => {
     }
 
     // Update status
+    const previousStatus = report.status;
     report.status = status;
     report.setUpdatingUser(adminId);
+
+    if (status === 'acknowledged' && !report.firstAcknowledgedAt) {
+      report.firstAcknowledgedAt = new Date();
+    }
+
+    if (['resolved', 'closed'].includes(status) && !report.resolvedAt) {
+      report.resolvedAt = new Date();
+    }
+
+    if (['reported', 'acknowledged', 'in_progress'].includes(status)) {
+      report.resolvedAt = null;
+    }
+
+    try {
+      await applyPriorityForReport(report);
+    } catch (priorityError) {
+      console.error('Priority update skipped during status update:', priorityError.message);
+    }
 
     // DON'T manually add to history - let the pre-save hook handle it
     // The pre-save hook will automatically create the history entry
@@ -196,12 +246,29 @@ export const updateReportStatus = async (req, res) => {
           status: report.status,
           category: report.category,
           severity: report.severity,
+          priorityScore: report.priorityScore,
+          priorityLevel: report.priorityLevel,
           user: report.user,
           updatedAt: report.updatedAt,
           history: report.history.slice(-5), // Last 5 history entries
         },
       },
     });
+
+    publishRealtimeEvent('report:status_changed', {
+      reportId: report._id,
+      previousStatus,
+      status: report.status,
+      severity: report.severity,
+      priorityScore: report.priorityScore,
+      priorityLevel: report.priorityLevel,
+      userId: report.user?._id || null,
+      userEmail: report.user?.email || null,
+      updatedBy: adminId,
+    });
+
+    notifyReportStatusUpdate({ report, status, notes })
+      .catch((err) => console.error('Failed to dispatch status update notification:', err));
   } catch (error) {
     console.error('Update report status error:', error);
     res.status(500).json({
@@ -265,9 +332,15 @@ export const rejectReport = async (req, res) => {
 
     // IMPORTANT: Set BOTH status and rejectionReason BEFORE saving
     // This way, pre-save hook sees both changes at once and creates proper history
+    const previousStatus = report.status;
     report.status = 'rejected';
     report.rejectionReason = reason.trim();
     report.setUpdatingUser(adminId);
+    try {
+      await applyPriorityForReport(report);
+    } catch (priorityError) {
+      console.error('Priority update skipped during reject flow:', priorityError.message);
+    }
 
     // Save once - pre-save hook will handle history
     await report.save();
@@ -286,12 +359,30 @@ export const rejectReport = async (req, res) => {
           rejectionReason: report.rejectionReason,
           category: report.category,
           severity: report.severity,
+          priorityScore: report.priorityScore,
+          priorityLevel: report.priorityLevel,
           user: report.user,
           updatedAt: report.updatedAt,
           history: report.history.slice(-5),
         },
       },
     });
+
+    publishRealtimeEvent('report:status_changed', {
+      reportId: report._id,
+      previousStatus,
+      status: report.status,
+      severity: report.severity,
+      priorityScore: report.priorityScore,
+      priorityLevel: report.priorityLevel,
+      userId: report.user?._id || null,
+      userEmail: report.user?.email || null,
+      updatedBy: adminId,
+      notes: reason.trim(),
+    });
+
+    notifyReportStatusUpdate({ report, status: 'rejected', notes: reason.trim() })
+      .catch((err) => console.error('Failed to dispatch rejection notification:', err));
   } catch (error) {
     console.error('Reject report error:', error);
     res.status(500).json({
@@ -784,6 +875,7 @@ export const getReportDetails = async (req, res) => {
 
     const report = await Report.findById(reportId)
       .populate('user', 'name email role isActive')
+      .populate('assignedTo', 'name email role isActive')
       .populate('history.updatedBy', 'name email role')
       .populate('upvotedBy', 'name email');
 
@@ -797,7 +889,14 @@ export const getReportDetails = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        report,
+        report: {
+          ...report.toObject(),
+          department: report.department,
+          routingReason: report.routingReason,
+          routingMetadata: report.routingMetadata,
+          assignedTo: report.assignedTo,
+          assignmentNotes: report.assignmentNotes,
+        },
       },
     });
   } catch (error) {
@@ -805,6 +904,101 @@ export const getReportDetails = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Server error while fetching report details',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined,
+    });
+  }
+};
+
+/**
+ * @desc    Manually override report routing (department + assignee)
+ * @route   PATCH /api/admin/reports/:reportId/routing
+ * @access  Private/Admin
+ */
+export const overrideReportRouting = async (req, res) => {
+  try {
+    const { reportId } = req.params;
+    const { department, assignedTo = null, routingReason = '', assignmentNotes = '' } = req.body;
+    const adminId = req.user._id;
+
+    const report = await Report.findById(reportId).populate('user', 'name email');
+
+    if (!report) {
+      return res.status(404).json({
+        success: false,
+        message: 'Report not found',
+      });
+    }
+
+    let assigneeUser = null;
+    if (assignedTo) {
+      assigneeUser = await User.findById(assignedTo).select('_id name email role isActive');
+
+      if (!assigneeUser) {
+        return res.status(404).json({
+          success: false,
+          message: 'Assigned user not found',
+        });
+      }
+
+      if (!assigneeUser.isActive) {
+        return res.status(400).json({
+          success: false,
+          message: 'Assigned user account is inactive',
+        });
+      }
+    }
+
+    report.department = department;
+    report.assignedTo = assigneeUser ? assigneeUser._id : null;
+    report.routingReason = routingReason || `Manually overridden by admin ${req.user.email || adminId}`;
+    report.assignmentNotes = assignmentNotes || '';
+    report.routingMetadata = {
+      ...report.routingMetadata,
+      autoRouted: false,
+      routedAt: new Date(),
+    };
+
+    report.history.push({
+      status: report.status,
+      notes: `Routing updated: ${department}${assigneeUser ? `; assigned to ${assigneeUser.name}` : '; unassigned'}`,
+      updatedBy: adminId,
+      timestamp: new Date(),
+    });
+
+    await report.save();
+    await report.populate('assignedTo', 'name email role');
+    await report.populate('history.updatedBy', 'name email role');
+
+    publishRealtimeEvent('report:routing_updated', {
+      reportId: report._id,
+      department: report.department,
+      assignedTo: report.assignedTo?._id || null,
+      updatedBy: adminId,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Report routing updated successfully',
+      data: {
+        report: {
+          _id: report._id,
+          title: report.title,
+          status: report.status,
+          department: report.department,
+          assignedTo: report.assignedTo,
+          routingReason: report.routingReason,
+          assignmentNotes: report.assignmentNotes,
+          routingMetadata: report.routingMetadata,
+          updatedAt: report.updatedAt,
+          history: report.history.slice(-5),
+        },
+      },
+    });
+  } catch (error) {
+    console.error('Override report routing error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while overriding report routing',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined,
     });
   }

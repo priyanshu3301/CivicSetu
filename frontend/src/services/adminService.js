@@ -26,6 +26,11 @@ const adminService = {
         return response.data;
     },
 
+    overrideReportRouting: async (id, data) => {
+        const response = await api.patch(`/admin/reports/${id}/routing`, data);
+        return response.data;
+    },
+
     getUsers: async (params) => {
         const response = await api.get('/admin/users', { params });
         return response.data;

@@ -2,6 +2,7 @@ import express from 'express';
 import {
   createReport,
   getMyReports,
+  getAllReports,
   getReportById,
   getNearbyReports,
   upvoteReport,
@@ -40,6 +41,14 @@ router.post('/create',
  * @query   ?page=1&limit=20&status=reported&category=sanitation&sortBy=createdAt&order=desc
  */
 router.get('/my-reports', protect, getMyReports);
+
+/**
+ * @route   GET /api/reports/all-reports
+ * @desc    Get all reports with pagination and filters
+ * @access  Private
+ * @query   ?page=1&limit=20&status=reported&category=sanitation&sortBy=createdAt&order=desc
+ */
+router.get('/all-reports', protect, getAllReports);
 
 /**
  * @route   GET /api/reports/nearby

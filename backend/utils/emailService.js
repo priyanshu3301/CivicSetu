@@ -263,3 +263,123 @@ export const sendPasswordResetOTP = async (email, name, otp) => {
     throw new Error('Failed to send password reset email');
   }
 };
+
+// Alias for sendPasswordResetOTP for consistency in controller
+export const sendPasswordResetEmail = sendPasswordResetOTP;
+
+/**
+ * Send report submission confirmation email
+ * @param {string} email - Recipient email
+ * @param {string} name - Recipient name
+ * @param {Object} report - Report object
+ * @returns {Promise<Object>} - Send result
+ */
+export const sendReportConfirmationEmail = async (email, name, report) => {
+  const reportUrl = `${process.env.FRONTEND_URL}/reports/${report._id}`;
+
+  const mailOptions = {
+    from: process.env.EMAIL_FROM || 'Civic Report <noreply@civicreport.com>',
+    to: email,
+    subject: 'Report Received - CivicSetu',
+    text: `Hi ${name},\n\nYour report "${report.title}" has been received successfully.\nCurrent status: ${report.status}.\n\nYou can track progress here: ${reportUrl}\n\nThank you for helping improve your city.`,
+    html: `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <style>
+            body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+            .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+            .header { background: #0f766e; color: #fff; padding: 20px; border-radius: 10px 10px 0 0; }
+            .content { background: #f9f9f9; padding: 24px; border-radius: 0 0 10px 10px; }
+            .pill { display: inline-block; padding: 6px 10px; background: #e0f2fe; color: #075985; border-radius: 999px; font-size: 12px; }
+            .button { display: inline-block; background: #0f766e; color: #fff !important; text-decoration: none; padding: 10px 16px; border-radius: 6px; margin-top: 14px; }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <div class="header">
+              <h2 style="margin:0;">CivicSetu Report Confirmation</h2>
+            </div>
+            <div class="content">
+              <p>Hi ${name},</p>
+              <p>Your civic issue report has been received.</p>
+              <p><strong>Title:</strong> ${report.title}</p>
+              <p><strong>Category:</strong> ${(report.category || '').replace('_', ' ')}</p>
+              <p><strong>Status:</strong> <span class="pill">${report.status}</span></p>
+              <a href="${reportUrl}" class="button">Track Report</a>
+              <p style="margin-top:18px;">Thanks for participating in civic improvement.</p>
+            </div>
+          </div>
+        </body>
+      </html>
+    `,
+  };
+
+  try {
+    const result = await sendEmail(mailOptions);
+    return { success: true, messageId: result.messageId };
+  } catch (error) {
+    console.error('❌ Report confirmation email failed:', error.message);
+    return { success: false, error: error.message };
+  }
+};
+
+/**
+ * Send report lifecycle status update email
+ * @param {string} email - Recipient email
+ * @param {string} name - Recipient name
+ * @param {Object} report - Report object
+ * @param {string} status - New status
+ * @param {string} notes - Optional update notes
+ * @returns {Promise<Object>} - Send result
+ */
+export const sendReportStatusUpdateEmail = async (email, name, report, status, notes = '') => {
+  const reportUrl = `${process.env.FRONTEND_URL}/reports/${report._id}`;
+  const safeStatus = (status || report.status || 'updated').replace('_', ' ');
+
+  const mailOptions = {
+    from: process.env.EMAIL_FROM || 'Civic Report <noreply@civicreport.com>',
+    to: email,
+    subject: `Report Status Updated: ${safeStatus.toUpperCase()} - CivicSetu`,
+    text: `Hi ${name},\n\nYour report "${report.title}" is now marked as ${safeStatus}.\n${notes ? `Notes: ${notes}\n` : ''}\nTrack details: ${reportUrl}`,
+    html: `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <style>
+            body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+            .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+            .header { background: #1d4ed8; color: #fff; padding: 20px; border-radius: 10px 10px 0 0; }
+            .content { background: #f9f9f9; padding: 24px; border-radius: 0 0 10px 10px; }
+            .status { display: inline-block; padding: 7px 12px; border-radius: 999px; background: #dbeafe; color: #1e3a8a; font-weight: 600; }
+            .notes { background: #fff; border-left: 4px solid #1d4ed8; padding: 10px; margin-top: 12px; }
+            .button { display: inline-block; background: #1d4ed8; color: #fff !important; text-decoration: none; padding: 10px 16px; border-radius: 6px; margin-top: 14px; }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <div class="header">
+              <h2 style="margin:0;">Report Update</h2>
+            </div>
+            <div class="content">
+              <p>Hi ${name},</p>
+              <p>There is an update on your report:</p>
+              <p><strong>${report.title}</strong></p>
+              <p><span class="status">${safeStatus.toUpperCase()}</span></p>
+              ${notes ? `<div class="notes"><strong>Notes:</strong><br/>${notes}</div>` : ''}
+              <a href="${reportUrl}" class="button">View Report</a>
+            </div>
+          </div>
+        </body>
+      </html>
+    `,
+  };
+
+  try {
+    const result = await sendEmail(mailOptions);
+    return { success: true, messageId: result.messageId };
+  } catch (error) {
+    console.error('❌ Report status update email failed:', error.message);
+    return { success: false, error: error.message };
+  }
+};

@@ -3,7 +3,7 @@ import User from '../models/User.js';
 import { generateOTP, hashOTP, verifyOTP, isOTPExpired, getOTPExpiry } from '../utils/otpService.js';
 // 1. Removed generateRefreshToken
 import { generateAccessToken } from '../utils/tokenService.js';
-import { sendOTPEmail, sendWelcomeEmail } from '../utils/emailService.js';
+import { sendOTPEmail, sendWelcomeEmail, sendPasswordResetEmail } from '../utils/emailService.js';
 
 /**
  * @desc    Register new user and send OTP
@@ -595,6 +595,173 @@ export const VerifyOTPByURL = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Server error during OTP verification',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined,
+    });
+  }
+};
+
+/**
+ * @desc    Forgot password - Send OTP to email
+ * @route   POST /api/auth/forgot-password
+ * @access  Public
+ */
+export const forgotPassword = async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    // Find user
+    const user = await User.findOne({ email: email.toLowerCase() });
+
+    if (!user) {
+      // Don't reveal if email exists for security
+      return res.status(200).json({
+        success: true,
+        message: 'If an account exists with this email, you will receive a password reset link.',
+      });
+    }
+
+    // Check if account is active
+    if (!user.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account has been deactivated. Please contact support.',
+      });
+    }
+
+    // Check password reset OTP request limit (3 per hour)
+    const now = new Date();
+    if (user.passwordResetOTPExpires && now < user.passwordResetOTPExpires) {
+      // Count how many times they've requested in this hour
+      // For simplicity, we'll use a counter similar to otpRequestCount
+      if (!user.passwordResetRequestCount) {
+        user.passwordResetRequestCount = 0;
+      }
+      if (!user.passwordResetResetAt) {
+        user.passwordResetResetAt = new Date(now.getTime() + 60 * 60 * 1000);
+      }
+
+      if (user.passwordResetRequestCount >= 3) {
+        const minutesLeft = Math.ceil((user.passwordResetResetAt - now) / 60000);
+        return res.status(429).json({
+          success: false,
+          message: `Too many password reset requests. Please try again in ${minutesLeft} minutes.`,
+        });
+      }
+    } else {
+      // Reset counter after 1 hour
+      user.passwordResetRequestCount = 0;
+      user.passwordResetResetAt = new Date(now.getTime() + 60 * 60 * 1000);
+    }
+
+    // Generate OTP
+    const otp = generateOTP();
+    const hashedOTP = await hashOTP(otp);
+
+    // Update user with password reset OTP
+    user.passwordResetOTP = hashedOTP;
+    user.passwordResetOTPExpires = getOTPExpiry();
+    user.passwordResetRequestCount = (user.passwordResetRequestCount || 0) + 1;
+
+    await user.save();
+
+    // Send password reset email
+    try {
+      await sendPasswordResetEmail(email, user.name, otp);
+    } catch (emailError) {
+      console.error('Failed to send password reset email:', emailError);
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to send password reset email. Please try again.',
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'If an account exists with this email, you will receive a password reset link.',
+      data: {
+        email: user.email,
+        otpExpiresIn: process.env.OTP_EXPIRY_MINUTES || 10, // in minutes
+      },
+    });
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error during forgot password',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined,
+    });
+  }
+};
+
+/**
+ * @desc    Reset password with OTP verification
+ * @route   POST /api/auth/reset-password
+ * @access  Public
+ */
+export const resetPassword = async (req, res) => {
+  try {
+    const { email, otp, newPassword } = req.body;
+
+    // Find user
+    const user = await User.findOne({ email: email.toLowerCase() });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found.',
+      });
+    }
+
+    // Check if password reset OTP exists
+    if (!user.passwordResetOTP) {
+      return res.status(400).json({
+        success: false,
+        message: 'No password reset request found. Please request a new one.',
+      });
+    }
+
+    // Check if OTP expired
+    if (isOTPExpired(user.passwordResetOTPExpires)) {
+      return res.status(400).json({
+        success: false,
+        message: 'OTP has expired. Please request a new password reset.',
+        code: 'OTP_EXPIRED',
+      });
+    }
+
+    // Verify OTP
+    const isValid = await verifyOTP(otp, user.passwordResetOTP);
+
+    if (!isValid) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid OTP. Please try again.',
+      });
+    }
+
+    // Hash new password
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
+
+    // Update password and clear OTP
+    user.password = hashedPassword;
+    user.passwordResetOTP = null;
+    user.passwordResetOTPExpires = null;
+
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Password reset successfully. You can now login with your new password.',
+      data: {
+        email: user.email,
+      },
+    });
+  } catch (error) {
+    console.error('Reset password error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error during password reset',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined,
     });
   }
